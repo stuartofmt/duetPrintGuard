@@ -224,7 +224,7 @@ function onCountdown(data) {
 // =========================
 async function resetNotifications() {
 	try {
-		await api.get("/printer/resetnotifications");
+		await api.postJson("/printer/resetnotifications", {});
 		notify(t("detection.notificationsReset"));
 	} catch (err) {
 		notify(t("detection.resetFailed", { error: errorText(err) }), "error");

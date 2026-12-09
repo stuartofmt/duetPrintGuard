@@ -14,9 +14,5 @@ duet_password = None  # Printer password, encoded for a url
 plugin = None  # True if running as the DSF plugin
 pid = None  # pid of this program
 
-apiModel = None  # 'SBC', 'rr_model' (standalone), or '' when not connected
-connectionState = None
+apiModel = None  # 'SBC', 'rr_model' (standalone), 'DSF' (plugin), or '' when not connected
 urlHeaders = None  # SBC session key
-terminateState = None  # 1 while terminating
-lastStatusCall = None
-lastMessageSeq = None  # duetLapse3's M3291 commands - not used by duetPrintGuard

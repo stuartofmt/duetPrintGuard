@@ -17,7 +17,10 @@ const countdownActions = ["ignore", "cancel_print", "pause_print"]
 const countdownControls = ["any_camera", "all_cameras"]
 	.map((value) => ({ title: t(`settings.controls.${value}`), value }));
 
-const isRtsp = (url) => (url || "").trim().toLowerCase().startsWith("rtsp://");
+// HTTP cameras need a snapshot URL - RTSP and the other streaming protocols (rtsps://, rtmp:// ...) do not
+const isHttp = (url) => /^https?:\/\//i.test((url || "").trim());
+// A password in a camera address as *** - the camera list comes from the server like that
+const masked = (url) => (url || "").replace(/^([a-z][a-z0-9+.-]*:\/\/[^\s/@:]*):[^\s/]*@/i, "$1:***@");
 const normalise = (text) => (text || "").trim().toLowerCase();
 
 const cameras = ref([]);
@@ -123,10 +126,10 @@ const rules = {
 	required: (v) => Boolean((v || "").trim()) || t("settings.required"),
 	uniqueNickname: (v) => !cameras.value.some((c) => normalise(c.nickname) === normalise(v))
 		|| t("settings.nicknameExists"),
-	uniqueSource: (v) => !cameras.value.some((c) => normalise(c.source) === normalise(v))
+	uniqueSource: (v) => !cameras.value.some((c) => normalise(c.source) === normalise(masked((v || "").trim())))
 		|| t("settings.sourceExists"),
-	// HTTP cameras need a snapshot URL (used for detection and snapshots) - RTSP cameras do not
-	snapshot: (v) => isRtsp(add.source) || Boolean((v || "").trim()) || t("settings.snapshotRequired"),
+	// HTTP cameras need a snapshot URL (used for detection and snapshots)
+	snapshot: (v) => !isHttp(add.source) || Boolean((v || "").trim()) || t("settings.snapshotRequired"),
 };
 
 function openAddCamera() {

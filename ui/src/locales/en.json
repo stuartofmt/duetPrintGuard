@@ -226,7 +226,11 @@
 		"saved": "Saved.",
 		"invalid": "Some settings are invalid - nothing was saved.",
 		"invalidShort": "Some settings are invalid (marked in red) - nothing was saved.",
-		"saveFailed": "Failed to save configuration: {error}"
+		"saveFailed": "Failed to save configuration: {error}",
+		"secretSaved": "Saved - type a new one to change it",
+		"secretRemove": "Remove",
+		"secretKeep": "Keep",
+		"secretRemoving": "Removed when you press Save"
 	},
 	"log": {
 		"filter": "Show only lines containing",
@@ -289,11 +293,15 @@
 		"noQuotes": "must not contain quotes",
 		"invalidValue": "invalid value",
 		"terminatePlugin": "Running as a plugin - stop it from DWC's plugin manager",
+		"crossSite": "Refused - the request came from another site's page",
+		"badRequest": "Bad request - the body must be a JSON object",
 		"stopping": "duetPrintGuard is stopping",
 		"cameraNotFound": "Camera not found",
 		"noFrame": "No detection frame yet",
 		"missingNicknameSource": "Missing camera nickname or source.",
 		"missingSnapshot": "Missing camera snapshot URL.",
+		"cameraUrl": "{url} is not a camera address - it must start with http://, https:// or rtsp://",
+		"snapshotUrl": "{url} is not a snapshot address - it must start with http:// or https://",
 		"cameraStream": "Could not read video from the stream URL {stream}.",
 		"cameraSnapshot": "Could not get a JPEG image from the snapshot URL {snapshot}.",
 		"cameraBoth": "Could not read video from the stream URL {stream}. Could not get a JPEG image from the snapshot URL {snapshot}.",

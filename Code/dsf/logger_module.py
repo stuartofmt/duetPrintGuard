@@ -8,14 +8,36 @@ All other modules simply need to import the logger
 
 """
 import logging
+import re
 import sys
 import os
-
-global logger, file_path, logfilename
 
 
 def current_func_name(n=0):
     return sys._getframe(n + 1).f_code.co_name
+
+
+# Passwords in URLs: user:password@ (camera URLs), and query values such as ?password= (printer login) or ?token=
+_URL_PASSWORD = re.compile(r'(?i)\b([a-z][a-z0-9+.\-]*://[^\s/@:]*):[^\s/]*@')
+_QUERY_SECRET = re.compile(r'(?i)([?&;][a-z0-9_\-]*(?:pass|pwd|token|secret|apikey|api_key|sessionkey|auth)[a-z0-9_\-]*=)[^&\s#\'"]*')
+
+
+def redact(text):
+    """text with the passwords in any URLs in it replaced by ***."""
+    return _QUERY_SECRET.sub(r'\1***', _URL_PASSWORD.sub(r'\1:***@', str(text)))
+
+
+class _RedactFilter(logging.Filter):
+    """Keeps passwords out of the console and the log files (the log is shown on the Log page)."""
+
+    def filter(self, record):
+        message = record.getMessage()
+        safe = redact(message)
+        if safe != message:
+            record.msg, record.args = safe, ()
+        if record.exc_info and not record.exc_text:  # The traceback - the formatter uses exc_text if it is set
+            record.exc_text = redact(logging.Formatter().formatException(record.exc_info))
+        return True
 
 
 FILE_FORMAT = logging.Formatter("%(asctime)s %(module)s - %(funcName)s:[%(levelname)s] %(message)s", "%m-%d %H:%M:%S")
@@ -31,6 +53,7 @@ def setup_console_logger(progName="duetPrintGuard"):
     logger = logging.getLogger(__name__)
     if not logger.handlers:
         logger.propagate = False
+        logger.addFilter(_RedactFilter())
 
         # set initial logging level
         logger.setLevel(logging.INFO)
@@ -67,7 +90,7 @@ def setup_logfile(path, name, progName="duetPrintGuard"):
 
 
 def create_log_file(console_logger):
-    global logger, file_path, logfilename, _startup_handler
+    global logger, _startup_handler
 
     logfile = os.path.join(file_path, logfilename)
     previous = previous_log_file()
@@ -122,11 +145,6 @@ def current_log_file():
 def set_log_level(log_level, logger):
     logger.info(f'Log level changed to {log_level}')
 
-    if log_level == 'DEBUG':
-        logger.setLevel(logging.DEBUG)
-    elif log_level == 'INFO':
-        logger.setLevel(logging.INFO)
-    else:  # warning
-        logger.setLevel(logging.WARNING)
+    logger.setLevel(logging.DEBUG if log_level == 'DEBUG' else logging.INFO)  # The levels in duet_config.LOG_LEVELS
 
     return logger

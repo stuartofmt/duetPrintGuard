@@ -5,8 +5,9 @@ All the requests to a remote Duet - the standalone rr_ api or the SBC /machine a
 state.apiModel.  For an SBC, the object model is kept up to date by DSF's WebSocket, with http used whenever
 it is not connected.  When the SBC is this computer (the plugin), dsf_printer.py is used instead.
 
-The program sets the hooks below at startup, so this module does not depend on the rest of the program.
-The same module as duetLapse3, except for the plugin name - and the plugin data is published by dsf_printer.py.
+The program sets the onChange hook at startup, so this module does not depend on the rest of the program.
+Started as duetLapse3's module, trimmed to what duetPrintGuard uses (the status, the firmware version and sending
+G-code) - the plugin data is published by dsf_printer.py.
 """
 import json
 import threading
@@ -18,8 +19,6 @@ import requests
 import state  # Shared state - always use state.<name>
 from logger_module import logger, current_func_name
 
-PLUGIN_ID = 'duetPrintGuard'
-
 
 def printerAddress():
     # host[:port] of the printer.  A port in the duet setting (the old way, e.g. 192.168.1.5:8080) is still used
@@ -28,16 +27,12 @@ def printerAddress():
     return state.duet + ':' + str(state.duet_port)
 
 
-# Hooks - set by duetLapse3
-onDisconnected = None  # Called when the printer has stopped answering (after 3 tries)
-onMessages = None      # Called with (seq, messages) when the printer's M3291 command count (global.DL3seq) changes
-onChange = None        # SBC - called when the WebSocket brings a change to the status, layer or M3291 messages
+onChange = None  # SBC - called when the WebSocket brings a change to the status (set by printer_control)
 
 
 def getDuet(function):  # Helper function to call other specific getDuet(x) calls
     # Retries if there is a network problem
     # Relies on called functions to return 'disconnected' if they cannot get the requested info
-    # Changes connectionState to False if there is a persistent fault
     disconnected = 0
     getstatus = False
     while getstatus is False:
@@ -54,14 +49,11 @@ def getDuet(function):  # Helper function to call other specific getDuet(x) call
             connect = str(result)
             responseitems = 1
 
-        if connect == 'disconnected' and state.terminateState != 1:
-            state.connectionState = False  # Stop additional calls
+        if connect == 'disconnected':
             disconnected += 1
             logger.debug('Number of disconnects ' + str(disconnected))
             time.sleep(1)
             if disconnected > 2:  # Persistent error state
-                if onDisconnected is not None:
-                    onDisconnected()
                 response = []  # start with a list
                 for i in range(responseitems):
                     response.append('disconnected')  # Dummy return - text, so it is safe wherever it is used
@@ -69,7 +61,6 @@ def getDuet(function):  # Helper function to call other specific getDuet(x) call
         else:
             getstatus = True  # We have a status
 
-    state.connectionState = True
     return result
 
 
@@ -99,6 +90,9 @@ def urlCall(url, post):
             logger.debug(str(e))
             logger.debug('!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n')
             error = 'Timed Out'
+        except requests.RequestException as e:  # e.g. the reply was cut off, or an address requests can not use
+            logger.info(f'The printer request failed: {e}')
+            error = 'Request Failed'
 
         if error == '':  # call returned something
             code = r.status_code
@@ -106,13 +100,12 @@ def urlCall(url, post):
                 return r
             elif code == 401:  # Dropped session
                 loginRetry += 1
+                if loginRetry > 2:  # Still refused after logging in again - asking again will not help
+                    break
                 code = loginPrinter(state.apiModel)[1]  # Try to get a new key
                 if code == 200:
                     loop = 0
                     continue  # go back and try the last call
-                else:  # cannot login
-                    if loginRetry > 1:  # Failed to get new key
-                        break
             elif 400 <= code < 500:  # e.g. 404 - asking again gives the same answer, so do not wait and retry
                 return r
             # any other http error codes are to be handled by caller
@@ -266,18 +259,17 @@ def getDuetVersion(model):
     else:
         logger.info('!!!!! Could not get version for installation type =  ' + model + '  !!!!!')
         logger.info('!!!!! THIS SHOULD NEVER HAPPEN !!!!!')
-        return ''  # Failed to determine API and firmware version
+    return 'unknown'  # Could not read the firmware version
 
 ###########################
-# Object model - one read is shared by getStatus, getLayer, getJobname and getPosition
+# Object model - read for getStatus
 ###########################
 
 
 MODEL_MAX_AGE = 1.0  # Seconds.  Reads within this time share one request.  Sending gcode starts a new read
 _model = None        # The last object model read from the printer
 _modelTime = 0       # When it was read
-_seqs = None         # Standalone - the change counters from the last read
-_modelLock = threading.Lock()  # Read from more than one thread (mainLoop, the web page, makeVideo)
+_modelLock = threading.Lock()  # Read from more than one thread (the printer monitor, pause / resume / cancel)
 
 
 def invalidateModel():
@@ -285,14 +277,14 @@ def invalidateModel():
     _modelTime = 0
 
 
-def getModel(maxAge=MODEL_MAX_AGE):
-    # The printer's object model - read again if older than maxAge seconds.  None if the printer did not answer
+def getModel():
+    # The printer's object model - read again if older than MODEL_MAX_AGE seconds.  None if the printer did not answer
     global _model, _modelTime
     live = wsModel()
     if live is not None:  # SBC with the WebSocket connected - always up to date, no request needed
         return live
     with _modelLock:
-        if _model is not None and time.time() - _modelTime <= maxAge:
+        if _model is not None and time.time() - _modelTime <= MODEL_MAX_AGE:
             return _model
         model = readModel()
         if model is not None:
@@ -342,28 +334,16 @@ def merge(old, new):
 
 
 def readStandaloneModel():
-    # Usually one request: the frequently changing values (status, layer, position) and the seqs change counters
-    # - the same way DWC reads a standalone board.  job and global are only read again when their counter changes
-    global _seqs
+    # One request: the frequently changing values, which include the status - the same way DWC reads a standalone board
     live = rrModel('', 'd99fn')
     if not isinstance(live, dict):
         return None
-    model = merge(_model or {}, live)
-    seqs = live.get('seqs')
-    for key in ['job', 'global']:  # job.file.fileName and global (the M3291 messages) are not live values
-        changed = not isinstance(seqs, dict) or not isinstance(_seqs, dict) or seqs.get(key) != _seqs.get(key)
-        if changed or key not in model:
-            value = rrModel(key, 'd99vn')
-            if value is None:
-                return None
-            model[key] = merge(value, live.get(key, {}))
     if 'state' not in live:  # Should always be there
         value = rrModel('state', 'd99vn')
         if value is None:
             return None
-        model['state'] = value
-    _seqs = seqs
-    return model
+        live['state'] = value
+    return live
 
 
 ###########################
@@ -409,9 +389,9 @@ def startWebSocket():
 
 def forgetPrinter():
     # The printer settings changed: drop what was read from the old printer.  The WebSocket reader reconnects to the new one
-    global _model, _modelTime, _seqs, _wsModel
+    global _model, _modelTime, _wsModel
     with _modelLock:
-        _model, _modelTime, _seqs = None, 0, None
+        _model, _modelTime = None, 0
     _wsModel = None
     ws = _ws
     if ws is not None:
@@ -422,15 +402,9 @@ def forgetPrinter():
 
 
 def _watched(model):
-    # The parts of the object model the control loop reacts to straight away
-    def get(*path):
-        value = model
-        for key in path:
-            if not isinstance(value, dict):
-                return None
-            value = value.get(key)
-        return value
-    return (get('state', 'status'), get('job', 'layer'), get('global', 'DL3seq'))
+    # The part of the object model the printer monitor reacts to straight away: the status
+    state_ = model.get('state') if isinstance(model, dict) else None
+    return state_.get('status') if isinstance(state_, dict) else None
 
 
 def _wsUrl():
@@ -441,7 +415,7 @@ def _wsUrl():
 def _wsReader():
     global _ws, _wsModel
     connected = False
-    while state.terminateState != 1:
+    while True:
         try:
             _ws = websocket.create_connection(_wsUrl(), timeout=10)
             model = json.loads(_ws.recv())  # The first message is the whole object model
@@ -454,7 +428,7 @@ def _wsReader():
             connected = True
             logger.info('WebSocket connected to ' + printerAddress() + ' - printer updates are pushed, not polled')
             _ws.settimeout(WS_PING_INTERVAL)
-            while state.terminateState != 1:
+            while True:
                 try:
                     message = _ws.recv()
                 except websocket.WebSocketTimeoutException:
@@ -467,7 +441,7 @@ def _wsReader():
                 _wsModel = merge(_wsModel, patch)  # A new object - readers never see a half-applied patch
                 _ws.send('OK\n')
                 if onChange is not None and _watched(before) != _watched(_wsModel):
-                    onChange()  # Wake the control loop - e.g. a layer change, so the image is taken now
+                    onChange()  # Wake the printer monitor - the status changed
         except (websocket.WebSocketException, OSError, ValueError) as e:
             if connected:
                 logger.info('WebSocket to ' + printerAddress() + ' lost (' + str(e) + ') - using http until it reconnects')
@@ -489,26 +463,9 @@ def _wsReader():
 # Values from the object model
 ###########################
 
-def getJobname():
-    # Used to get the print jobname from Duet
-    model = getModel()
-    try:
-        jobname = model['job']['file']['fileName']
-        if jobname is None:
-            jobname = ''
-        return jobname
-    except (TypeError, KeyError) as e:
-        logger.debug('Could not get jobname')
-        logger.debug(str(e))
-    return 'disconnected'
-
-
 def getStatus():
-    state.lastStatusCall = time.time()
-    # Used to get the status information from Duet
-    # Note return "disconnected" in different place than ususal due to post processing of messages
+    # The printer status - (status, '') or ('disconnected', '') if the printer did not answer
     j = getModel()
-    messages = None
     try:
         status = j['state']['status']
         logger.debug(state.apiModel + ' Status is ' + status)
@@ -516,48 +473,7 @@ def getStatus():
         logger.debug('Could not get Status')
         logger.debug(str(e))
         return 'disconnected', ''
-
-    #  Commands from gcode (M3291): global.DL3seq counts them, global.DL3msg holds the last few
-    try:
-        seq = j['global'].get('DL3seq', 0)  # Not there until M3291 is first used (or after a printer reset) - no commands yet
-        if isinstance(seq, int) and seq != state.lastMessageSeq:
-            messages = (seq, j['global'].get('DL3msg') or [])
-    except Exception as e:
-        logger.info('Error reading the M3291 commands: ' + str(e))
-
-    if messages is not None and onMessages is not None:
-        onMessages(*messages)  # duetLapse3 acts on them
-
     return status, ''
-
-
-def getLayer():
-    # Used to get the the current layer
-    model = getModel()
-    try:
-        layer = model['job']['layer']
-        if layer is None:
-            layer = -1
-        logger.debug('Current Layer is ' + str(layer))
-        return layer
-    except (TypeError, KeyError) as e:
-        logger.debug('Could not get Layer Info')
-        logger.debug(str(e))
-    return 'disconnected'
-
-
-def getPosition():
-    # Used to get the current head position from Duet - always read fresh, as it is used to wait for the head to move
-    model = getModel(maxAge=0)
-    try:
-        if model is not None and 'move' not in model and state.apiModel == 'rr_model':
-            model = {'move': {'axes': rrModel('move.axes', 'd99vn')}}  # Not in this firmware's live values
-        axes = model['move']['axes']
-        return axes[0]['machinePosition'], axes[1]['machinePosition'], axes[2]['machinePosition']
-    except (TypeError, KeyError, IndexError) as e:
-        logger.debug('Could not get Position Info')
-        logger.debug(str(e))
-    return 'disconnected'
 
 
 def sendDuetGcode(model, command):
@@ -569,40 +485,5 @@ def sendDuetGcode(model, command):
         URL = 'http://' + printerAddress() + '/machine/code'
         r = urlCall(URL,  command)
     invalidateModel()  # The gcode may change the printer - read it again next time
-
-    if r.ok:
-        return
-
-
-def isPlugin(model):
-    # True if DSF started this program as its plugin (its pid is the plugin's) - only possible with an SBC
-    if model == 'SBC':
-        URL = ('http://' + printerAddress() + '/machine/status')
-        r = urlCall(URL,  False)
-        if r.ok:
-            try:
-                j = json.loads(r.text)
-                if j['plugins'] is not None:
-                    if j['plugins'][PLUGIN_ID] is not None:  # This is a registered plugin
-                        if str(j['plugins'][PLUGIN_ID]['pid']) == state.pid:  # Running as a plugin
-                            logger.info('Running as a plugin')
-                            return True
-                logger.info('Not Running as a plugin')
-            except Exception as e:
-                logger.debug('Could not get plugin information')
-                logger.debug(str(e))
-    return False
-
-
-def stopPlugin(model, command):
-    # Used to send a command to Duet
-    if model == 'SBC':
-        URL = 'http://' + printerAddress() + '/machine/stopPlugin'
-        r = urlCall(URL,  command)
-        if r.ok:
-            logger.info('Sent stopPlugin to plugin manager')
-        else:
-            logger.info('stopPlugin failed with code: ' + str(r.status_code) + ' and reason: ' + str(r.reason))
-    else:
-        logger.info('Stop Plugin ignored - only valid for SBC')
-    return
+    if not r.ok:
+        logger.warning(f'Sending {command} to the printer failed (code {r.status_code})')

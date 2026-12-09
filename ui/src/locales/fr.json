@@ -226,7 +226,11 @@
 		"saved": "Enregistré.",
 		"invalid": "Certains paramètres ne sont pas valides - rien n'a été enregistré.",
 		"invalidShort": "Certains paramètres ne sont pas valides (en rouge) - rien n'a été enregistré.",
-		"saveFailed": "Impossible d'enregistrer la configuration : {error}"
+		"saveFailed": "Impossible d'enregistrer la configuration : {error}",
+		"secretSaved": "Enregistré - saisissez-en un nouveau pour le modifier",
+		"secretRemove": "Supprimer",
+		"secretKeep": "Conserver",
+		"secretRemoving": "Supprimé lors de l'enregistrement"
 	},
 	"log": {
 		"filter": "Afficher seulement les lignes contenant",
@@ -289,11 +293,15 @@
 		"noQuotes": "ne doit pas contenir de guillemets",
 		"invalidValue": "valeur non valide",
 		"terminatePlugin": "Fonctionne en tant que plugin - arrêtez-le depuis le gestionnaire de plugins de DWC",
+		"crossSite": "Refusé - la requête provient de la page d'un autre site",
+		"badRequest": "Requête invalide - le contenu doit être un objet JSON",
 		"stopping": "duetPrintGuard s'arrête",
 		"cameraNotFound": "Caméra introuvable",
 		"noFrame": "Pas encore d'image de détection",
 		"missingNicknameSource": "Nom ou source de la caméra manquant.",
 		"missingSnapshot": "URL de l'image de la caméra manquante.",
+		"cameraUrl": "{url} n'est pas une adresse de caméra - elle doit commencer par http://, https:// ou rtsp://",
+		"snapshotUrl": "{url} n'est pas une adresse d'image - elle doit commencer par http:// ou https://",
 		"cameraStream": "Impossible de lire la vidéo depuis l'URL du flux {stream}.",
 		"cameraSnapshot": "Impossible d'obtenir une image JPEG depuis l'URL de l'image {snapshot}.",
 		"cameraBoth": "Impossible de lire la vidéo depuis l'URL du flux {stream}. Impossible d'obtenir une image JPEG depuis l'URL de l'image {snapshot}.",

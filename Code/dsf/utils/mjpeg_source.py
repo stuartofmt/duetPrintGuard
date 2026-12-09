@@ -11,6 +11,7 @@ import asyncio
 import io
 import time
 from typing import AsyncIterator, Iterator, Optional
+from urllib.parse import urlsplit
 
 import requests
 from PIL import Image
@@ -23,19 +24,50 @@ READ_CHUNK_SIZE = 16384
 MAX_BUFFER_BYTES = 4 * 1024 * 1024  # Safety limit if no frame end is found
 
 
+# Network video protocols a camera URL may use.  Anything else (e.g. a file on this computer, or one of FFmpeg's other
+# protocols) is refused, so the preview and the camera checks can not be used to read files on this computer
+CAMERA_SCHEMES = ('http', 'https', 'rtsp', 'rtsps', 'rtmp', 'rtmps', 'rtp', 'udp', 'srt')
+
+
 def is_http_source(source: Optional[str]) -> bool:
     return bool(source) and source.lower().startswith(('http://', 'https://'))
 
 
-def fetch_snapshot_bytes(snapshot_url: str, timeout: float = 5) -> Optional[bytes]:
-    """Fetch a JPEG from a camera's snapshot URL. Returns None on failure."""
+def is_camera_url(source: Optional[str]) -> bool:
+    """True for a network camera address: one of CAMERA_SCHEMES, with a host."""
     try:
-        r = requests.get(snapshot_url, timeout=timeout)
-        r.raise_for_status()
-        if not r.content.startswith(JPEG_START):
+        url = urlsplit((source or '').strip())
+        return url.scheme.lower() in CAMERA_SCHEMES and bool(url.hostname)
+    except ValueError:  # e.g. a malformed port or IPv6 address
+        return False
+
+
+MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024  # Far bigger than any snapshot - more means it is not one
+
+
+def fetch_snapshot_bytes(snapshot_url: str, timeout: float = 5) -> Optional[bytes]:
+    """Fetch a JPEG from a camera's snapshot URL. Returns None on failure.
+
+    A video stream given as the snapshot URL would never finish downloading: it is refused, and so is any reply
+    larger than MAX_SNAPSHOT_BYTES or slower than twice the timeout.
+    """
+    try:
+        with requests.get(snapshot_url, timeout=timeout, stream=True) as r:
+            r.raise_for_status()
+            if r.headers.get('Content-Type', '').lower().startswith('multipart/'):
+                logger.warning("Snapshot URL %s returned a video stream, not a JPEG image", snapshot_url)
+                return None
+            deadline = time.time() + 2 * timeout
+            data = bytearray()
+            for chunk in r.iter_content(chunk_size=READ_CHUNK_SIZE):
+                data += chunk
+                if len(data) > MAX_SNAPSHOT_BYTES or time.time() > deadline:
+                    logger.warning("Snapshot URL %s did not return a single JPEG image (too large or never ends)", snapshot_url)
+                    return None
+        if not data.startswith(JPEG_START):
             logger.warning("Snapshot URL %s did not return a JPEG image", snapshot_url)
             return None
-        return r.content
+        return bytes(data)
     except requests.exceptions.RequestException as e:
         logger.warning("Failed to fetch snapshot from %s: %s", snapshot_url, e)
         return None

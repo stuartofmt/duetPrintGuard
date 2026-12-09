@@ -1,27 +1,84 @@
 
 import asyncio
+import ipaddress
 from logger_module import logger
 import os
+import socket
 from contextlib import asynccontextmanager
 import mimetypes
+from urllib.parse import urlsplit
 
 # Windows takes these from the registry, where .js may be text/plain - the browser then refuses to run the pages' scripts
 mimetypes.add_type('text/javascript', '.js')
 mimetypes.add_type('text/css', '.css')
 
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from duet_config import UI, set_alert_language
-from messages import CodedHTTPException, coded_http_exception_handler
+from messages import CodedHTTPException, Message, coded, coded_http_exception_handler
 
 from utils.config import init_config, PRINTER_POLL_SECONDS
 
 # The autostart monitor - a task in uvicorn's event loop, so the detection it starts shares that loop
 # (and the SSE connections) with the rest of the app
 _autostart_task = None
+
+
+def cross_site(request):
+    """True for a request sent by a page from another site - e.g. a web page trying to change the settings or send
+    commands to the printer.  The pages only call their own server (DWC shows them in an iframe), and browsers always
+    send Origin with a POST from another site.  No Origin: not from a browser page (e.g. curl), allowed."""
+    origin = request.headers.get('origin')
+    if not origin:
+        return False
+    return urlsplit(origin).netloc.lower() != request.headers.get('host', '').lower()
+
+
+# Names a web site can not point at this computer: only the local network's own name services answer for them
+LOCAL_SUFFIXES = ('.local', '.lan', '.home.arpa', '.internal', '.localhost')
+
+
+def _own_names():
+    names = {'localhost'}
+    for name in (socket.gethostname(), socket.getfqdn()):
+        if name:
+            names.add(name.lower().rstrip('.'))
+    return names
+
+
+_OWN_NAMES = _own_names()
+
+
+def local_host(request):
+    """True if the request is addressed to this computer by a local name: an IP address, localhost, a name with no
+    dots, a local name (LOCAL_SUFFIXES) or this computer's own name.
+
+    Anything else is refused - a web site can point its own name at this computer's address ("DNS rebinding"), and
+    its pages could then use duetPrintGuard as if they were its own pages, getting past cross_site.
+    """
+    host = request.headers.get('host')
+    if not host:  # Not from a browser (browsers always send it)
+        return True
+    try:
+        name = urlsplit(f'//{host}').hostname or ''
+    except ValueError:
+        return False
+    name = name.rstrip('.')
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    return '.' not in name or name in _OWN_NAMES or name.endswith(LOCAL_SUFFIXES)
+
+
+async def unexpected_error_handler(request, exc):
+    """A request that failed with an error nothing caught: the reply is 500.  The error is logged (with its
+    traceback) only when the log level is DEBUG - otherwise uvicorn prints it on the console only."""
+    logger.debug('Error in %s %s: %s', request.method, request.url.path, exc, exc_info=exc)
+    return JSONResponse(status_code=500, content={'detail': 'Internal Server Error'})
 
 
 class RevalidatedStaticFiles(StaticFiles):
@@ -80,18 +137,8 @@ def init_routes_and_modules():
             lifespan=lifespan,
     )
 
-    app.add_middleware(
-            CORSMiddleware,
-            allow_origins=["*"],
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-    )
-
+    # No CORS: other sites' pages can not read the replies
     app.state.detector = None
-    app.state.alerts = {}
-    app.state.outbound_queue = asyncio.Queue()
-    app.state.polling_tasks = {}
 
     base_dir = os.path.dirname(__file__)
     static_dir = os.path.join(base_dir, "static")
@@ -99,26 +146,33 @@ def init_routes_and_modules():
 
     # Error replies with a code, so the page can show them in its language (messages.py)
     app.add_exception_handler(CodedHTTPException, coded_http_exception_handler)
+    app.add_exception_handler(Exception, unexpected_error_handler)
     app.include_router(app_router)
 
     @app.middleware("http")
     async def http_redirect_middleware(request: Request, call_next):
         """
-        Middleware to handle HTTP requests
-        Defaults to index.html
-        Currently just used for initial connection logging
+        Refuses other sites' pages, sends / to the Detection page, and logs page loads
         """
-        if request.url.scheme == "http":
+        if not local_host(request):
+            logger.warning(f'Refused {request.method} {request.url.path} addressed to {request.headers.get("host")} - '
+                           'not a local name (use the IP address or this computer\'s name)')
+            return PlainTextResponse(f'duetPrintGuard: refused - {request.headers.get("host")} is not a local address. '
+                                     'Use the IP address or this computer\'s name.', status_code=403)
 
-            if request.url.path == '/':
-                query = f'?{request.url.query}' if request.url.query else ''
-                return RedirectResponse(url=f"/index{query}", status_code=308)
+        if request.method not in ('GET', 'HEAD') and cross_site(request):
+            logger.warning(f'Refused {request.method} {request.url.path} from another site: {request.headers.get("origin")}')
+            message = Message("crossSite", "Refused - the request came from another site's page")
+            return JSONResponse(status_code=403, content={'detail': str(message), 'code': coded(message)})
 
-            if request.url.path.startswith("/index"):
-                logger.debug(f'Index connection recieved {request.url}{request.url.query} from {request.client}')
-                logger.debug(f'Query parameters: {request.query_params}')
-            elif request.url.path.startswith("/settings"):
-                logger.debug(f'Settings connection recieved {request.url} from {request.client}')
+        if request.url.path == '/':
+            query = f'?{request.url.query}' if request.url.query else ''
+            return RedirectResponse(url=f"/index{query}", status_code=308)
+
+        if request.url.path.startswith("/index"):
+            logger.debug(f'Index connection received {request.url} from {request.client}')
+        elif request.url.path.startswith("/settings"):
+            logger.debug(f'Settings connection received {request.url} from {request.client}')
 
         set_alert_language(request.headers.get('X-PrintGuard-Language'))  # Alerts follow the pages' language
         response = await call_next(request)
@@ -202,14 +256,14 @@ def appstartup():
 
     init_routes_and_modules()
 
-    logger.info(f'duetPrintGuard can be accessed using one of the following:')
-    logger.info(f'Control')
+    logger.info('duetPrintGuard can be accessed using one of the following:')
+    logger.info('Control')
     logger.info(f'http://localhost:{UI.PORT}')
     logger.info(f'http://{UI.IP}:{UI.PORT}')
-    logger.info(f"Settings")
+    logger.info("Settings")
     logger.info(f'http://localhost:{UI.PORT}/settings')
     logger.info(f'http://{UI.IP}:{UI.PORT}/settings')
-    logger.info(f"Configuration")
+    logger.info("Configuration")
     logger.info(f'http://localhost:{UI.PORT}/config')
     logger.info(f'http://{UI.IP}:{UI.PORT}/config')
 

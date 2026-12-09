@@ -1,11 +1,11 @@
 from logger_module import logger
 import threading
 import time
-from typing import Dict, Optional, List, Callable
+from typing import Dict, Optional
 import cv2
 import numpy as np
 
-from .config import (CAMERA_SETTINGS, CAMERA_STATES, COUNTDOWN_SETTINGS)
+from .config import CAMERA_SETTINGS
 
 
 # Stop capturing if nothing has asked for a frame for this long - restarted on demand
@@ -30,11 +30,9 @@ class SharedVideoStream:
         self.cap: Optional[cv2.VideoCapture] = None
         self.latest_frame: Optional[np.ndarray] = None
         self.frame_lock = threading.Lock()
-        self.consumers: List[Callable] = []
         self.is_running = False
         self.thread: Optional[threading.Thread] = None
         self.last_frame_time = 0
-        self.frame_count = 0
         self.last_access_time = time.time()
 
     def start(self):
@@ -46,54 +44,30 @@ class SharedVideoStream:
         self.thread.start()
         logger.debug("Started shared video stream for camera %s", self.camera_uuid)
 
-    def stop(self):
-        """Stop the video stream capture thread."""
+    def stop(self, wait=0.0):
+        """Tell the capture thread to stop - it releases the camera itself when its current read returns.
+
+        The camera is never released from here: releasing it while the thread is inside cap.read() can crash
+        OpenCV / FFmpeg.  Does not wait unless wait (seconds) is given, so it can be called from the event loop.
+        """
         self.is_running = False
-        if self.thread:
-            self.thread.join(timeout=1.0)
-        if self.cap and self.cap.isOpened():
-            self.cap.release()
-        logger.debug("Stopped shared video stream for camera %s", self.camera_uuid)
+        if wait and self.thread:
+            self.thread.join(timeout=wait)
+        logger.debug("Stopping shared video stream for camera %s", self.camera_uuid)
 
     def _capture_loop(self):
         """Main capture loop that runs in a separate thread."""
         # pylint: disable=E1101
         try:
-            source = self.source
-            # Build a list of candidate source representations to try opening.
-            attempts = [source]
-            # Try each candidate until one opens successfully
-            self.cap = None
-            opened_source = None
-            for cand in attempts:
-                try:
-                    # Timeouts only take effect when passed at open time
-                    cap = cv2.VideoCapture(cand, cv2.CAP_FFMPEG,
-                                           [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, OPEN_TIMEOUT_MSEC,
-                                            cv2.CAP_PROP_READ_TIMEOUT_MSEC, READ_TIMEOUT_MSEC])
-                    if cap is not None and cap.isOpened():
-                        self.cap = cap
-                        opened_source = cand
-                        break
-                    else:
-                        if cap is not None:
-                            try:
-                                cap.release()
-                            except Exception:
-                                pass
-                except Exception:
-                    # ignore and try next candidate
-                    pass
-
-            if not self.cap or not self.cap.isOpened():
-                logger.error("Failed to open camera source %s for shared stream (attempts: %s)", source, attempts)
+            # Timeouts only take effect when passed at open time
+            self.cap = cv2.VideoCapture(self.source, cv2.CAP_FFMPEG,
+                                        [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, OPEN_TIMEOUT_MSEC,
+                                         cv2.CAP_PROP_READ_TIMEOUT_MSEC, READ_TIMEOUT_MSEC])
+            if not self.cap.isOpened():
+                logger.error("Failed to open the video stream for camera %s", self.camera_uuid)
                 return
-            else:
-                logger.debug("Opened camera source %s for shared stream (used: %s)", source, opened_source)
+            logger.debug("Opened the video stream for camera %s", self.camera_uuid)
             self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-            # Open timeout is now passed to VideoCapture above
-            # if isinstance(source, str) and source.startswith('rtp://'):
-            #     self.cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 5000)
             consecutive_failures = 0
             max_consecutive_failures = 10
             while self.is_running:
@@ -117,7 +91,6 @@ class SharedVideoStream:
                 with self.frame_lock:
                     self.latest_frame = frame  # get_frame() returns a copy
                     self.last_frame_time = time.time()
-                    self.frame_count += 1
                 time.sleep(0.001)
         except (cv2.error, OSError, ValueError) as e:
             logger.error("Error in shared video stream for camera %s: %s", self.camera_uuid, e)
@@ -141,17 +114,6 @@ class SharedVideoStream:
         self.last_access_time = time.time()
         with self.frame_lock:
             return self.latest_frame is not None
-
-    def get_frame_info(self) -> Dict:
-        """Get information about the current frame."""
-        with self.frame_lock:
-            return {
-                'frame_count': self.frame_count,
-                'last_frame_time': self.last_frame_time,
-                'has_frame': self.latest_frame is not None,
-                'is_running': self.is_running,
-                'is_healthy': self.is_running and time.time() - self.last_frame_time < 5.0
-            }
 
 
 class SharedVideoStreamManager:
@@ -191,14 +153,9 @@ class SharedVideoStreamManager:
         with self.lock:
             for stream in self.streams.values():
                 stream.stop()
+            for stream in self.streams.values():  # At shutdown - give the threads a moment to release their cameras
+                stream.stop(wait=1.0)
             self.streams.clear()
-
-    def get_stream_health(self, camera_uuid: str) -> Dict:
-        """Get health information for a specific stream."""
-        with self.lock:
-            if camera_uuid in self.streams:
-                return self.streams[camera_uuid].get_frame_info()
-            return {'is_running': False, 'is_healthy': False, 'has_frame': False}
 
 
 _shared_stream_manager = SharedVideoStreamManager()

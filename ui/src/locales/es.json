@@ -226,7 +226,11 @@
 		"saved": "Guardado.",
 		"invalid": "Algunos ajustes no son válidos - no se ha guardado nada.",
 		"invalidShort": "Algunos ajustes no son válidos (marcados en rojo) - no se ha guardado nada.",
-		"saveFailed": "No se pudo guardar la configuración: {error}"
+		"saveFailed": "No se pudo guardar la configuración: {error}",
+		"secretSaved": "Guardado - escriba uno nuevo para cambiarlo",
+		"secretRemove": "Eliminar",
+		"secretKeep": "Conservar",
+		"secretRemoving": "Se eliminará al guardar"
 	},
 	"log": {
 		"filter": "Mostrar solo las líneas que contienen",
@@ -289,11 +293,15 @@
 		"noQuotes": "no debe contener comillas",
 		"invalidValue": "valor no válido",
 		"terminatePlugin": "Se está ejecutando como plugin - deténgalo desde el gestor de plugins de DWC",
+		"crossSite": "Rechazado - la solicitud vino de la página de otro sitio",
+		"badRequest": "Solicitud no válida - el contenido debe ser un objeto JSON",
 		"stopping": "duetPrintGuard se está cerrando",
 		"cameraNotFound": "Cámara no encontrada",
 		"noFrame": "Aún no hay imagen de detección",
 		"missingNicknameSource": "Falta el nombre o la fuente de la cámara.",
 		"missingSnapshot": "Falta la URL de imagen de la cámara.",
+		"cameraUrl": "{url} no es una dirección de cámara - debe empezar por http://, https:// o rtsp://",
+		"snapshotUrl": "{url} no es una dirección de imagen - debe empezar por http:// o https://",
 		"cameraStream": "No se pudo leer vídeo desde la URL de transmisión {stream}.",
 		"cameraSnapshot": "No se pudo obtener una imagen JPEG desde la URL de imagen {snapshot}.",
 		"cameraBoth": "No se pudo leer vídeo desde la URL de transmisión {stream}. No se pudo obtener una imagen JPEG desde la URL de imagen {snapshot}.",

@@ -25,7 +25,6 @@ from messages import Message, coded
 from duet_config import ACTION, DUET, MACRO, NTFY, PUSHOVER, UI
 from alert_text import alert_text
 
-global MACRO_TIMES, NTFY_TIMES, PUSHOVER_TIMES
 MACRO_TIMES = 0
 NTFY_TIMES = 0
 PUSHOVER_TIMES = 0
@@ -65,12 +64,8 @@ def start_printer_monitor():
     """Connect to the printer and keep its status up to date, in the background - the pages run with or without a printer."""
     state.plugin = running_as_plugin()
     state.pid = str(os.getpid())
-    state.terminateState = -1
-    state.connectionState = False
     state.urlHeaders = {}
     state.apiModel = ''
-    state.lastStatusCall = 0
-    state.lastMessageSeq = None
     _apply_printer_settings()
     duet_printer.onChange = _wake.set  # remoteSBC - the WebSocket brought a change
     dsf_printer.onChange = _wake.set  # plugin - the status changed, or DSF was lost
@@ -228,6 +223,11 @@ def _send_duet_code(command):
     logger.debug(f'Sent {command} to the printer')
 
 
+def quoted(text):
+    """text for inside a G-code string ("..."): RepRapFirmware reads "" as one quote."""
+    return str(text).replace('"', '""')
+
+
 def _wait_for_status(wanted, timeout=STATUS_WAIT_SECONDS):
     """Wait until the printer reports the wanted status. Returns False if it does not within timeout."""
     deadline = time.time() + timeout
@@ -248,7 +248,7 @@ def _duet_pause():
         pause_command = ACTION.PAUSE
 
     msg = f'Pausing  print with command {pause_command}'
-    _send_duet_code(f'''echo "{msg}"''')
+    _send_duet_code(f'echo "{quoted(msg)}"')
     return _send_duet_code(pause_command)
 
 
@@ -259,7 +259,7 @@ def _duet_resume():
         resume_command = ACTION.RESUME
 
     msg = f'Resuming print with command {resume_command}'
-    _send_duet_code(f'''echo "{msg}"''')
+    _send_duet_code(f'echo "{quoted(msg)}"')
     return _send_duet_code(resume_command)
 
 
@@ -270,7 +270,7 @@ def _duet_cancel():
         cancel_command = ACTION.CANCEL
 
     msg = f'Cancelling print with command {cancel_command}'
-    _send_duet_code(f'''echo "{msg}"''')
+    _send_duet_code(f'echo "{quoted(msg)}"')
     return _send_duet_code(cancel_command)
 
 
@@ -287,13 +287,13 @@ def suspend_print_job(action):
     if action == 'pause_print':
         if status == 'processing':
             _duet_pause()
-            _send_duet_code(f'M291 S1 T0 P"{alert_text("printerPaused", "Paused Printing")}"')
+            _send_duet_code(f'M291 S1 T0 P"{quoted(alert_text("printerPaused", "Paused Printing"))}"')
             _wait_for_status('paused')
 
     elif action == 'resume_print':
         if status == 'paused':
             _duet_resume()
-            _send_duet_code(f'M291 S1 T0 P"{alert_text("printerResumed", "Resumed Printing")}"')
+            _send_duet_code(f'M291 S1 T0 P"{quoted(alert_text("printerResumed", "Resumed Printing"))}"')
             _wait_for_status('processing')
 
     elif action == 'cancel_print':
@@ -303,7 +303,7 @@ def suspend_print_job(action):
                 status = 'paused'
         if status == 'paused':
             _duet_cancel()
-            _send_duet_code(f'M291 S1 T0 P"{alert_text("printerCancelled", "Cancelled Printing")}"')
+            _send_duet_code(f'M291 S1 T0 P"{quoted(alert_text("printerCancelled", "Cancelled Printing"))}"')
     else:
         logger.critical(f'Unknown action {action}')
 
@@ -313,7 +313,6 @@ def duet_send_notification(alert):
     _send_macro(alert)
     _send_ntfy(alert)
     _send_pushover(alert)
-    return True
 
 
 # Retries for _urlCall - long enough to ride out a brief network drop-out (it runs in a background thread)
@@ -382,7 +381,6 @@ def _send_macro(alert):
                 logger.info(f'MACRO {msg} sent {MACRO_TIMES} time(s)')
     except Exception as e:
         logger.info(f'Error sending macro:  {e}')
-    return True
 
 
 def _send_ntfy(alert):
@@ -413,13 +411,10 @@ def _send_ntfy(alert):
                 if 200 <= code < 300:
                     NTFY_TIMES += 1
                     logger.info(f'NTFY with title {title} sent {NTFY_TIMES} time(s)')
-                    return True
                 else:
                     logger.info(f'NTFY send failed with code {code}')
-                    return False
     except Exception as e:
         logger.info(f'Error sending NTFY:  {e}')
-    return True
 
 
 def _send_pushover(alert):
@@ -451,10 +446,7 @@ def _send_pushover(alert):
                 if 200 <= code < 300:
                     PUSHOVER_TIMES += 1
                     logger.info(f'Pushover with title {title} sent {PUSHOVER_TIMES} time(s)')
-                    return True
                 else:
                     logger.info(f'PUSHOVER send failed with code {code}')
-                    return False
     except Exception as e:
         logger.info(f'Error sending PUSHOVER:  {e}')
-    return True

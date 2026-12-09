@@ -82,16 +82,14 @@ const sendTheme = () => {
 };
 
 // If DWC keeps this page alive while another DWC page is shown, tell the plugin page so it can
-// close its camera streams and event connection (see PG.visibility in common.js)
+// close its camera streams and event connection (see ui/src/visibility.js)
 onActivated(() => postToPage({ type: 'visibility', visible: true }));
 onDeactivated(() => postToPage({ type: 'visibility', visible: false }));
 
 watch(() => theme.global.current.value, sendTheme, { deep: true });
 
 const onMessage = (event) => {
-	if (event.data == 'reply') {
-		console.log('Reply received!');
-	} else if (event.source === iframe.value?.contentWindow && event.data?.source === pluginName && event.data.type === 'theme-request') {
+	if (event.source === iframe.value?.contentWindow && event.data?.source === pluginName && event.data.type === 'theme-request') {
 		sendTheme();
 	}
 };

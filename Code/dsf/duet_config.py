@@ -10,8 +10,8 @@ alongside the log file):
 The file is stored zlib-compressed and base64 encoded so it is not plain
 text, prefixed with a CRC32 checksum of the encoded data ("<crc32>:<base64>").
 This is obfuscation only - it is not encryption. If the checksum does not
-validate (or the file cannot be decoded) the file is deleted and a new
-one is created from the defaults.
+validate (or the file cannot be decoded) the file is kept as
+duetPrintGuard.json.bad (replacing an older one) and a new one is created from the defaults.
 
 No config file is required - if there is no json file, one is created
 from the defaults (with no cameras) on startup.
@@ -30,8 +30,6 @@ from alert_text import languages
 import time
 import zlib
 import threading
-
-global DUET, UI, LOGGING, ACTION, MACRO, NTFY, PUSHOVER, ALERTS
 
 CONFIGFILENAME = 'duetPrintGuard.json'
 SAVE_TRIES = 5  # Windows refuses to replace a file while e.g. antivirus or a backup has it open for a moment
@@ -82,6 +80,9 @@ CONFIG_SCHEMA = {
 
 # Set by the program at startup - not shown on, or editable from, the config page
 HIDDEN_SETTINGS = {('UI', 'IP'), ('ALERTS', 'LANGUAGE')}
+
+# Never sent to the pages - only whether one is saved.  The config page sends one only to change or remove it
+SECRET_SETTINGS = {('DUET', 'PASSWORD'), ('PUSHOVER', 'API'), ('PUSHOVER', 'USER')}
 
 # Sections managed by utils/config.py (cameras and the defect countdown)
 CAMERA_SECTION = 'camera_settings'
@@ -220,7 +221,9 @@ def _apply(config):
             setattr(_SECTIONS[section], key, value)
 
 
-def _load():
+def _load(for_save=False):
+    """The saved settings.  If the file can not be read, the defaults - or, for_save, OSError: saving the
+    defaults with one change would lose every other setting."""
     config = _defaults()
     with _lock:
         if os.path.exists(_config_file):
@@ -228,6 +231,8 @@ def _load():
                 with open(_config_file, 'r', encoding='utf-8') as f:
                     text = f.read()
             except OSError as e:
+                if for_save:
+                    raise
                 _logger.error(f'Could not read {_config_file} - using defaults: {e}')
                 return config
             try:
@@ -239,9 +244,10 @@ def _load():
 
 
 def _recreate_defaults():
-    """Delete the invalid config file and write a new one from the defaults."""
+    """Keep the invalid config file as <name>.bad (the settings may be recoverable) and write a new one from the defaults."""
     try:
-        os.remove(_config_file)
+        os.replace(_config_file, _config_file + '.bad')
+        _logger.info(f'The invalid file is kept as {_config_file}.bad')
         _save(_defaults())
         _logger.info(f'Default configuration saved to {_config_file}')
     except OSError as e:
@@ -256,7 +262,7 @@ def load_section(name):
 def save_section(name, value):
     """Replace one of the sections managed by utils/config.py and save the file."""
     with _lock:
-        config = _load()
+        config = _load(for_save=True)
         config[name] = value
         _save(config)
 
@@ -294,11 +300,11 @@ def save_ui_address(ip, port):
     """
     UI.IP, UI.PORT = ip, port
     with _lock:
-        config = _load()
-        if config['UI']['IP'] == ip:
-            return
-        config['UI']['IP'] = ip
         try:
+            config = _load(for_save=True)
+            if config['UI']['IP'] == ip:
+                return
+            config['UI']['IP'] = ip
             _save(config)
             _logger.info(f'Saved UI address {ip} to {_config_file}')
         except OSError as e:
@@ -314,12 +320,15 @@ def get_config_for_ui():
         for key, (value_type, default, restart) in keys.items():
             if (section, key) in HIDDEN_SETTINGS:
                 continue
+            secret = (section, key) in SECRET_SETTINGS
             settings[section][key] = {
-                    'value': config[section][key],
+                    'value': '' if secret else config[section][key],
                     'type': value_type.__name__,
                     'default': default,
                     'restart': restart,
             }
+            if secret:
+                settings[section][key]['saved'] = config[section][key] != ''
     # UI.PORT is only applied at startup, so the in-memory value is the port in use
     return {'settings': settings, 'log_levels': LOG_LEVELS,
             'ui_port_in_use': getattr(UI, 'PORT', None), 'ui_ip_in_use': getattr(UI, 'IP', '')}
@@ -335,13 +344,16 @@ def update_config(updates):
 
 
 def _update_config(updates):
-    config = _load()
+    """A setting left out of updates is kept - the config page leaves out a secret it has not changed."""
+    config = _load(for_save=True)
     errors = {}
     restart_keys = []
     live_changes = []
     log_level = LOGGING.LEVEL
     for section, keys in CONFIG_SCHEMA.items():
-        values = updates.get(section) or {}
+        values = updates.get(section)
+        if not isinstance(values, dict):  # Not sent, or not a {key: value} object
+            continue
         for key, (value_type, _, restart) in keys.items():
             if key not in values or (section, key) in HIDDEN_SETTINGS:
                 continue
@@ -382,11 +394,11 @@ def set_alert_language(code):
         return
     ALERTS.LANGUAGE = code
     with _lock:
-        config = _load()
-        if config['ALERTS']['LANGUAGE'] == code:
-            return
-        config['ALERTS']['LANGUAGE'] = code
         try:
+            config = _load(for_save=True)
+            if config['ALERTS']['LANGUAGE'] == code:
+                return
+            config['ALERTS']['LANGUAGE'] = code
             _save(config)
             _logger.info(f'Alerts will be sent in the language of the pages: {code}')
         except OSError as e:

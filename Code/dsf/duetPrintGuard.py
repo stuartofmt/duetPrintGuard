@@ -43,7 +43,6 @@ def _plugin_version():
     return 'unknown'
 
 
-global progName, progVersion
 progName = 'duetPrintGuard'
 progVersion = _plugin_version()
 # Min python version
@@ -60,19 +59,32 @@ def port_in_use(ip_address, port):
         return sock.connect_ex((ip_address, port)) == 0
 
 
+NETWORK_WAIT_SECONDS = 120  # At boot, DSF can start the plugin before the network is up
+
+
+def local_ip_address():
+    """This computer's address on the network.  Waits up to NETWORK_WAIT_SECONDS for the network - then 127.0.0.1, so
+    the pages still work on this computer (restart once the network is up for them to work from others)."""
+    deadline = time.time() + NETWORK_WAIT_SECONDS
+    waiting = False
+    while True:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect(('10.255.255.255', 1))  # Nothing is sent - this only picks the interface with a route
+                return s.getsockname()[0]
+            except OSError as e:
+                if time.time() > deadline:
+                    logger.error(f'No network after {NETWORK_WAIT_SECONDS} seconds ({e}) - using 127.0.0.1: the pages '
+                                 f'only work on this computer until the program is restarted with the network up')
+                    return '127.0.0.1'
+                if not waiting:
+                    logger.warning(f'The network is not up yet ({e}) - waiting up to {NETWORK_WAIT_SECONDS} seconds')
+                    waiting = True
+        time.sleep(2)
+
+
 def validate_port(port=0, start_port=17800, max_tries=100):
-    #  Get the local ip address
-    this_ip_address = ''
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(('10.255.255.255', 1))  # doesn't even have to be reachable
-        this_ip_address = s.getsockname()[0]
-    except Exception as e:
-        logger.critical(f'''Unknown error trying to get the local IP address''')
-        logger.critical(f'''{e}''')
-        force_quit(1)
-    finally:
-        s.close()
+    this_ip_address = local_ip_address()
 
     if port:
         #  A port was provided - check that it is available

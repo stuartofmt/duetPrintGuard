@@ -96,6 +96,17 @@ const portStatus = ref("");
 const status = reactive({ text: "", type: "success" });
 const saving = ref(false);
 const shown = reactive({});  // Password fields shown as text - by their eye button
+// Secrets (the password fields) are never sent to the page, only whether one is saved. One is sent back only when a new
+// one is typed, or Remove was pressed - left blank, the saved one is kept
+const secretSaved = reactive({});
+const removing = reactive({});
+const isSecret = (field) => field.type === "password";
+
+function secretPlaceholder(field) {
+	if (removing[field.name]) return t("config.secretRemoving");
+	if (secretSaved[field.name]) return t("config.secretSaved");
+	return placeholders[field.name];
+}
 
 
 const printerStatus = computed(() => {
@@ -138,6 +149,10 @@ async function load(section = "") {
 			const setting = data.settings?.[group]?.[key];
 			if (!setting) continue;
 			values[field.name] = setting.value;
+			if (isSecret(field)) {
+				secretSaved[field.name] = Boolean(setting.saved);
+				delete removing[field.name];
+			}
 			placeholders[field.name] = field.placeholder || fieldText(field, "placeholder")
 				|| (field.systemDefault && data.default_notification?.[field.systemDefault])
 				|| (setting.default !== "" && setting.default !== undefined ? String(setting.default) : "");
@@ -169,8 +184,10 @@ async function save() {
 	const data = {};
 	for (const field of editableFields) {
 		const [section, key] = field.name.split(".");
+		const value = values[field.name] ?? "";
+		if (isSecret(field) && value === "" && !removing[field.name]) continue;  // Keeps the saved one
 		data[section] ??= {};
-		data[section][key] = values[field.name] ?? "";
+		data[section][key] = value;
 	}
 
 	saving.value = true;
@@ -253,11 +270,17 @@ onMounted(() => {
 											  :min="field.min" :max="field.max"
 											  :append-inner-icon="field.type === 'password' ? (shown[field.name] ? mdiEyeOff : mdiEye) : undefined"
 											  @click:append-inner="shown[field.name] = !shown[field.name]"
-											  :placeholder="placeholders[field.name]" persistent-placeholder
+											  :placeholder="isSecret(field) ? secretPlaceholder(field) : placeholders[field.name]" persistent-placeholder
 											  :error-messages="errors[field.name]" :hint="fieldHint(field)" persistent-hint
 											  variant="outlined" density="comfortable" class="mb-3">
 									<template v-if="field.restart" #append-inner>
 										<v-chip size="x-small" color="warning" variant="tonal">{{ t("config.restart") }}</v-chip>
+									</template>
+									<template v-else-if="isSecret(field) && secretSaved[field.name] && !values[field.name]" #append>
+										<v-chip size="small" variant="tonal" :color="removing[field.name] ? 'primary' : undefined"
+												@click="removing[field.name] = !removing[field.name]">
+											{{ removing[field.name] ? t("config.secretKeep") : t("config.secretRemove") }}
+										</v-chip>
 									</template>
 								</v-text-field>
 							</template>
