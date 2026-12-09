@@ -12,7 +12,7 @@
 	"sbcExecutableArguments": "/opt/dsf/sd/sys/duetPrintGuard",
 	"sbcOutputRedirected": false,
 	"sbcPermissions": ["commandExecution", "objectModelReadWrite", "networkAccess", "fileSystemAccess"],
-	"sbcPythonDependencies": ["--python>=3.11", "requirements1.txt"],
+	"sbcPythonDependencies": ["--python>=3.11", "requirements.txt"],
 	"data": {"ip": "", "port": 0}
  }
  
