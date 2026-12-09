@@ -8,4 +8,4 @@ This is the documentation for duetPrintGuard 2.1, for DWC / DSF 3.7 ([other vers
 - [Basic operation](Basic-Operation.md) - the Detection page, the defect countdown and autostart
 - [Change notes](change-notes.md) - what changed since the 3.6 version
 
-Code: the [3.7.x](https://github.com/stuartofmt/duetPrintGuard/tree/3.7.x) branch, release [v2.1.0-dwc3.7](https://github.com/stuartofmt/duetPrintGuard/releases/tag/v2.1.0-dwc3.7).
+Code: the [3.7.0](https://github.com/stuartofmt/duetPrintGuard/tree/3.7.0) branch, release [v2.1.0-dwc3.7](https://github.com/stuartofmt/duetPrintGuard/releases/tag/v2.1.0-dwc3.7).

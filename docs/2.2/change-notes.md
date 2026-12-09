@@ -1,6 +1,6 @@
 # duetPrintGuard 2.2 – change notes
 
-What changed in 2.2 since 2.1, then everything that changed since the 3.6 version (duetPrintGuard 1.0.0, for DWC / DSF 3.6), described by what it does rather than how the code does it. duetPrintGuard 2.x is for DWC / DSF 3.7 (the 3.7.x branch).
+What changed in 2.2 since 2.1, then everything that changed since the 3.6 version (duetPrintGuard 1.0.0, for DWC / DSF 3.6), described by what it does rather than how the code does it. duetPrintGuard 2.x is for DWC / DSF 3.7 (the 3.7.0 and 3.7.1 branches).
 
 ## Since 2.1
 
