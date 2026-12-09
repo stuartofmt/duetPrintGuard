@@ -6,7 +6,7 @@ duetPrintGuard is packaged as a DWC plugin and installed in the normal manner fr
 
 [duetPrintGuard releases](https://github.com/stuartofmt/duetPrintGuard/releases) - `duetPrintGuard-2.2.<n>-3.7.zip`
 
-The plugin needs a Duet in SBC mode, because DWC plugins with a program run on the SBC.
+The plugin needs a Duet in SBC mode, because DWC plugins with a program run on the SBC, with DSF 3.7.1 or later - its Python package installer is needed for the package ranges in `requirements.txt`. On DSF 3.7.0, use [duetPrintGuard 2.1](../2.1/README.md).
 
 ### Standalone boards
 A standalone Duet can not run duetPrintGuard itself, so it runs on another computer on the same network - for example a Raspberry Pi - and connects to the board over the network. It needs Python 3.11 or later and a copy of this repository's `3.7.1` branch:

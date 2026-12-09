@@ -18,8 +18,8 @@ Documentation for each version - installation, configuration, operation and chan
 
 | duetPrintGuard | For DWC / DSF | Documentation | Code |
 | --- | --- | --- | --- |
-| 2.2 | 3.7 | [docs/2.2](docs/2.2/README.md) - in development | [3.7.1](https://github.com/stuartofmt/duetPrintGuard/tree/3.7.1) branch |
-| 2.1 | 3.7 | [docs/2.1](docs/2.1/README.md) | [3.7.0](https://github.com/stuartofmt/duetPrintGuard/tree/3.7.0) branch, release [`v2.1.0-dwc3.7`](https://github.com/stuartofmt/duetPrintGuard/releases/tag/v2.1.0-dwc3.7) |
+| 2.2 | 3.7.1 or later 3.7.x | [docs/2.2](docs/2.2/README.md) - in development | [3.7.1](https://github.com/stuartofmt/duetPrintGuard/tree/3.7.1) branch |
+| 2.1 | 3.7 (use it on DSF 3.7.0) | [docs/2.1](docs/2.1/README.md) | [3.7.0](https://github.com/stuartofmt/duetPrintGuard/tree/3.7.0) branch, release [`v2.1.0-dwc3.7`](https://github.com/stuartofmt/duetPrintGuard/releases/tag/v2.1.0-dwc3.7) |
 | 1.0 | 3.6 | In the [3.6.x](https://github.com/stuartofmt/duetPrintGuard/tree/3.6.x) branch | [3.6.x](https://github.com/stuartofmt/duetPrintGuard/tree/3.6.x) branch |
 
 The 3.7 versions are configured on a Configuration page in the plugin. The 3.6 version uses a `duetPrintGuard.config` file, edited from DWC. All versions have configurable actions when a defect is detected and several notification types (Duet Macro, ntfy, Pushover).

@@ -1,6 +1,6 @@
 # duetPrintGuard 2.2 – change notes
 
-What changed in 2.2 since 2.1, then everything that changed since the 3.6 version (duetPrintGuard 1.0.0, for DWC / DSF 3.6), described by what it does rather than how the code does it. duetPrintGuard 2.x is for DWC / DSF 3.7 (the 3.7.0 and 3.7.1 branches).
+What changed in 2.2 since 2.1, then everything that changed since the 3.6 version (duetPrintGuard 1.0.0, for DWC / DSF 3.6), described by what it does rather than how the code does it. duetPrintGuard 2.x is for DWC / DSF 3.7: 2.2 needs DSF 3.7.1 or later (the 3.7.1 branch); 2.1 is for DSF 3.7.0 (the 3.7.0 branch).
 
 ## Since 2.1
 
@@ -9,7 +9,12 @@ What changed in 2.2 since 2.1, then everything that changed since the 3.6 versio
 - **Previous log.** At each start the last log is kept as `duetPrintGuard.previous.log`. The Log page has a **Current log / Previous log** switch, and its download gets the log being shown.
 - **Detection page view.** A camera that's detecting shows the frame its last detection used, about once a second, instead of a live stream. The page adds no camera traffic (about 2 MB/s less per HTTP camera at 720p), and the picture is the one that was judged. Clicking it still opens the live stream.
 - **Logging.** The end of a defect countdown is logged at INFO, with the action taken. Autostart logs the cameras by name.
-- **Python package ranges.** `requirements1.txt` lists the tested range of versions of each package, with a section for each Python version from 3.11.
+- **Python package ranges.** `requirements.txt` lists the tested range of versions of each package, instead of exact versions, with a section for each Python version from 3.11.
+
+### What you need to do
+
+- **Use DSF 3.7.1 or later.** duetPrintGuard 2.2 needs the Python package installer that comes with DSF 3.7.1. DWC also lets you install it on DSF 3.7.0 (the plugin is marked for DSF 3.7), but there the Python packages are likely to fail to install. On DSF 3.7.0, stay on duetPrintGuard 2.1.0.
+- Otherwise nothing: install it over 2.1. The settings are kept.
 
 # Since the 3.6 version
 
@@ -38,7 +43,7 @@ What changed in 2.2 since 2.1, then everything that changed since the 3.6 versio
 - **Settings folder.** The settings and log are kept with the program if that folder can be written to. Otherwise, on Windows, they go in `%APPDATA%\duetPrintGuard`, or `Documents\duetPrintGuard` with Python from the Microsoft Store. A folder can also be given when starting it. The folder in use is logged at startup.
 - **Works offline.** The detection model comes with duetPrintGuard, so nothing is downloaded when it starts.
 - **Smaller and faster.** A smaller detection library uses about 70% less memory and makes the install much smaller and faster.
-- **Python 3.11 or later.** `requirements1.txt` lists the package versions that work, with a section for each Python version.
+- **Python 3.11 or later.** `requirements.txt` lists the package versions that work, with a section for each Python version.
 
 ## Settings
 
